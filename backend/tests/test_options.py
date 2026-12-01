@@ -1,3 +1,7 @@
+from app.database import get_db
+from app.main import app, seed_reference_options
+
+
 def test_reference_option_lifecycle(client):
     created = client.post("/api/reference-options", json={
         "category": "supplier_type", "code": "Preferred", "label_en": "Preferred",
@@ -26,3 +30,13 @@ def test_used_reference_option_cannot_be_deleted(client):
     response = client.delete(f"/api/reference-options/{option['id']}")
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "OPTION_IN_USE"
+
+
+def test_requirement_pending_is_before_sourcing(client):
+    db_context = app.dependency_overrides[get_db]()
+    db = next(db_context)
+    seed_reference_options(db)
+    db_context.close()
+    statuses = client.get("/api/reference-options?category=procurement_status").json()
+    codes = [item["code"] for item in statuses]
+    assert codes[:2] == ["Requirement Pending", "Sourcing"]

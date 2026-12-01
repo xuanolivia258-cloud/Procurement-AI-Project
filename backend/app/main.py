@@ -281,7 +281,7 @@ def seed_reference_options(db: Session):
     defaults = {
         "supplier_type": [("Payment Only", "仅付款"), ("Simplified", "简化采购"), ("Sporadic", "零星采购"), ("Official", "正式供应商")],
         "procurement_strategy": [("Negotiation", "谈判"), ("Cost Comparison", "比价"), ("Bidding", "招标")],
-        "procurement_status": [("Sourcing", "寻源"), ("Qualification", "资质审核"), ("Supplier Selection", "供应商选择"), ("Contract Review", "合同审核"), ("PO Release", "采购订单发布"), ("Others", "其他")],
+        "procurement_status": [("Requirement Pending", "需求待确认"), ("Sourcing", "寻源"), ("Qualification", "资质审核"), ("Supplier Selection", "供应商选择"), ("Contract Review", "合同审核"), ("PO Release", "采购订单发布"), ("Others", "其他")],
     }
     for category, values in defaults.items():
         for index, (value, label_zh) in enumerate(values):
@@ -1159,7 +1159,7 @@ def monthly_report_html(month: str, projects: list[Project], previous_projects: 
         "Overdue Attention": "逾期项目关注", "Project Details": "项目明细", "Description": "项目描述", "BU Requestor": "BU 申请人", "Supplier": "供应商", "Estimated Closing": "预计结束日期",
         "Overdue Days": "逾期天数", "Status": "状态", "Notes": "备注", "Priority": "优先级", "PR Approved Date": "PR 批准日期", "Lifecycle": "项目状态",
         "Active": "进行中", "Confidential internal report": "内部保密报告", "Data source: local reporting database": "数据来源：本地报告数据库",
-        "Sourcing": "寻源", "Qualification": "资质审核", "Supplier Selection": "供应商选择", "Contract Review": "合同审核", "PO Release": "采购订单发布", "Others": "其他",
+        "Requirement Pending": "需求待确认", "Sourcing": "寻源", "Qualification": "资质审核", "Supplier Selection": "供应商选择", "Contract Review": "合同审核", "PO Release": "采购订单发布", "Others": "其他",
     }
     label = lambda value: labels.get(value, value) if language == "zh" else value
     total_amount = sum((Decimal(project.usd_amount or 0) for project in projects), Decimal("0"))
