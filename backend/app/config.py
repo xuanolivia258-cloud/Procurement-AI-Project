@@ -28,7 +28,7 @@ class Settings(BaseSettings):
     w3_userinfo_url: str = "https://uniportal.huawei.com/saaslogin1/oauth2/userinfo"
     w3_logout_url: str = "https://uniportal.huawei.com/saaslogin1/oauth2/logout"
     w3_scope: str = "base.profile"
-    w3_redirect_uri: str = "https://ai4news.rnd.huawei.com/ai_procurement/authorize"
+    w3_redirect_uri: str = "https://cari.rnd.huawei.com/ai_procurement/authorize"
     w3_request_timeout_seconds: float = 10.0
     w3_verify_ssl: bool = True
     # Legacy setting accepted for existing deployments, but never used to grant permissions.

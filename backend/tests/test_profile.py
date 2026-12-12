@@ -61,7 +61,7 @@ def test_legacy_identity_without_avatar_remains_valid():
 
 
 def test_login_returns_photo_without_storing_w3_tokens_in_cookie(client, monkeypatch):
-    site = "https://ai4news.rnd.huawei.com/ai_procurement"
+    site = "https://cari.rnd.huawei.com/ai_procurement"
     monkeypatch.setattr(settings, "auth_mode", "w3")
     monkeypatch.setattr(settings, "site_url", site)
     monkeypatch.setattr(settings, "w3_redirect_uri", site + "/authorize")
@@ -69,7 +69,7 @@ def test_login_returns_photo_without_storing_w3_tokens_in_cookie(client, monkeyp
     monkeypatch.setattr(settings, "w3_client_secret", type(settings.w3_client_secret)("test-secret"))
     monkeypatch.setattr(settings, "session_secret", type(settings.session_secret)("test-session-secret"))
     monkeypatch.setattr(settings, "initial_admin_ids", "test.user")
-    client.headers["Host"] = "ai4news.rnd.huawei.com"
+    client.headers["Host"] = "cari.rnd.huawei.com"
     login = client.get("/ai_procurement/api/auth/login", follow_redirects=False)
     state = parse_qs(urlparse(login.headers["location"]).query)["state"][0]
     with (

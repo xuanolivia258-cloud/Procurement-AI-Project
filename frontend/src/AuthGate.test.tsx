@@ -46,10 +46,10 @@ describe('environment-controlled sign-in gate', () => {
     const client = newClient();
     client.setQueryData<AuthStatus>(['auth-status'], {
       authenticated: false, mode: 'w3', actor: null, login_ready: true,
-      login_url: 'https://ai4news.rnd.huawei.com/ai_procurement/api/auth/login',
+      login_url: 'https://cari.rnd.huawei.com/ai_procurement/api/auth/login',
     });
     const status = client.getQueryData<AuthStatus>(['auth-status']);
-    expect(signInUrl(status, { pathname: '/projects', search: '', hash: '' })).toBe('https://ai4news.rnd.huawei.com/ai_procurement/api/auth/login?next=%2Fprojects');
+    expect(signInUrl(status, { pathname: '/projects', search: '', hash: '' })).toBe('https://cari.rnd.huawei.com/ai_procurement/api/auth/login?next=%2Fprojects');
     const html = renderGate(client, '/projects');
     expect(html).toContain('正在前往 Huawei W3');
     expect(html).not.toContain('Huawei W3 账号登录');

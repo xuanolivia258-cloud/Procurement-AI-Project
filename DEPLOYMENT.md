@@ -1,17 +1,16 @@
 # CARI production deployment
 
-The production site is `https://ai4news.rnd.huawei.com/ai_procurement/`. Huawei W3 must be
+The production site is `https://cari.rnd.huawei.com/ai_procurement/`. Huawei W3 must be
 configured with this exact callback URI:
 
 ```text
-https://ai4news.rnd.huawei.com/ai_procurement/authorize
+https://cari.rnd.huawei.com/ai_procurement/authorize
 ```
 
 Use this exact callback consistently in the application and token exchange.
 It must be accepted by the W3 client's redirect policy. The current deployment
 reuses the `com.huawei.caplatform.ai4news` client with the owner's authorization.
-Uniportal accepts the procurement path on `ai4news.rnd.huawei.com`; the same
-path on `cari.rnd.huawei.com` returns `E_10004` (redirect_uri parameter error).
+Register the procurement callback above in this W3 application. Uniportal reports E_10004 if the redirect URI is rejected.
 Keep the original news callback `/authorize` unchanged. Never copy a client
 secret into Git.
 
@@ -22,7 +21,7 @@ The current deployment uses the existing HTTPS Nginx on `10.218.163.144`
 install a competing public Nginx on the application host. Only the
 `/ai_procurement/` locations belong to this application.
 
-- DNS for `ai4news.rnd.huawei.com` points to the HTTPS gateway.
+- DNS for `cari.rnd.huawei.com` points to the HTTPS gateway.
 - TCP 80 and 443 are reachable on the gateway. For this split-host deployment,
   set `FRONTEND_BIND_HOST=0.0.0.0` on the application host so the gateway can reach
   port 8080. Restrict it to the gateway/internal network with firewall rules.
@@ -30,7 +29,7 @@ install a competing public Nginx on the application host. Only the
   the default loopback frontend binding.
 - Docker Engine with the Compose plugin and a host Nginx installation are
   installed.
-- An HTTPS certificate and private key for `ai4news.rnd.huawei.com` are present.
+- An HTTPS certificate and private key for `cari.rnd.huawei.com` are present.
 
 ## 2. Production environment
 
@@ -47,7 +46,7 @@ Put the generated value in `SESSION_SECRET`, then set at least:
 ```dotenv
 AUTH_MODE=w3
 INITIAL_ADMIN_IDS=l00123456,z00876543
-SITE_URL=https://ai4news.rnd.huawei.com/ai_procurement
+SITE_URL=https://cari.rnd.huawei.com/ai_procurement
 FRONTEND_BIND_HOST=0.0.0.0
 TRUSTED_HOSTS=ai4news.rnd.huawei.com,cari.rnd.huawei.com,7.184.9.192,localhost,127.0.0.1
 SESSION_SECRET=<generated-random-value>
@@ -55,7 +54,7 @@ SESSION_COOKIE_PATH=/ai_procurement
 SESSION_COOKIE_SECURE=true
 W3_CLIENT_ID=<w3-client-id>
 W3_CLIENT_SECRET=<w3-client-secret>
-W3_REDIRECT_URI=https://ai4news.rnd.huawei.com/ai_procurement/authorize
+W3_REDIRECT_URI=https://cari.rnd.huawei.com/ai_procurement/authorize
 W3_VERIFY_SSL=true
 ```
 
@@ -77,7 +76,7 @@ defaults from `.env.example`.
 
 Use a W3 client authorized for this application. The approved shared client
 uses the news credentials, but procurement retains its own callback
-`https://ai4news.rnd.huawei.com/ai_procurement/authorize` and its own
+`https://cari.rnd.huawei.com/ai_procurement/authorize` and its own
 `cari_session` cookie scoped to `/ai_procurement`. Do not point procurement at
 the news `/authorize` endpoint or replace any news login routes. Keep W3 TLS
 verification enabled; the application image trusts the required corporate CAs.
@@ -118,7 +117,7 @@ Check the effective mode without printing credentials:
 
 ```bash
 docker compose exec backend python -c "from app.config import settings; print(settings.auth_mode)"
-curl --fail https://ai4news.rnd.huawei.com/ai_procurement/api/auth/status
+curl --fail https://cari.rnd.huawei.com/ai_procurement/api/auth/status
 ```
 
 With login disabled, status returns `mode: disabled`, `authenticated: true`, and
@@ -187,9 +186,9 @@ use `docker compose down -v` in production because `-v` deletes the data volume.
 
 ## 4. Host Nginx
 
-Because `ai4news.rnd.huawei.com` is shared by multiple applications, add the
+Because `cari.rnd.huawei.com` is shared by multiple applications, add the
 contents of `deploy/nginx/ai_procurement.location.conf` inside the **existing**
-HTTPS `server_name ai4news.rnd.huawei.com` block. Do not create a second competing
+HTTPS `server_name cari.rnd.huawei.com` block. Do not create a second competing
 server block for the same hostname. The important locations are:
 
 ```nginx
@@ -236,13 +235,13 @@ The container's Nginx routes `/ai_procurement/api/` and the exact
 ## 5. Verification
 
 ```bash
-curl -I http://ai4news.rnd.huawei.com/ai_procurement/
-curl -I https://ai4news.rnd.huawei.com/ai_procurement/
-curl https://ai4news.rnd.huawei.com/ai_procurement/api/health
+curl -I http://cari.rnd.huawei.com/ai_procurement/
+curl -I https://cari.rnd.huawei.com/ai_procurement/
+curl https://cari.rnd.huawei.com/ai_procurement/api/health
 docker compose logs --tail=100 backend frontend
 ```
 
-Then open `https://ai4news.rnd.huawei.com/ai_procurement/`, follow the automatic W3 redirect and complete login,
+Then open `https://cari.rnd.huawei.com/ai_procurement/`, follow the automatic W3 redirect and complete login,
 confirm that the returned URL stays under the procurement path, create a test project, and
 test **Sign out**. A callback failure is usually caused by a callback URI that
 does not exactly match the W3 registration, an incorrect client secret, or a

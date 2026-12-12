@@ -90,19 +90,19 @@ def test_login_from_ip_moves_to_public_domain_before_creating_state(client, monk
     assert "set-cookie" not in response.headers
 
 
-def test_ai4news_domain_keeps_procurement_callback_and_session_isolated(client, monkeypatch):
+def test_cari_domain_keeps_procurement_callback_and_session_isolated(client, monkeypatch):
     configure_w3(monkeypatch)
-    site = "https://ai4news.rnd.huawei.com/ai_procurement"
+    site = "https://cari.rnd.huawei.com/ai_procurement"
     monkeypatch.setattr(settings, "site_url", site)
-    monkeypatch.setattr(settings, "w3_redirect_uri", site + "/authorize")
+    assert Settings.model_fields["w3_redirect_uri"].default == site + "/authorize"
     monkeypatch.setattr(settings, "initial_admin_ids", "shared-domain-user")
-    client.headers["Host"] = "ai4news.rnd.huawei.com"
+    client.headers["Host"] = "cari.rnd.huawei.com"
     assert "ai4news.rnd.huawei.com" in settings.trusted_host_list
 
     status = client.get("/ai_procurement/api/auth/status").json()
     assert status["login_ready"] is True
     assert status["login_url"] == site + "/api/auth/login"
-    for old_host in ("cari.rnd.huawei.com", "127.0.0.1:8080"):
+    for old_host in ("ai4news.rnd.huawei.com", "127.0.0.1:8080"):
         old_login = client.get("/api/auth/login?next=/projects", headers={"Host": old_host}, follow_redirects=False)
         assert old_login.status_code == 303
         assert old_login.headers["location"] == site + "/api/auth/login?next=%2Fprojects"
