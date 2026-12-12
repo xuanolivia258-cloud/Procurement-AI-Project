@@ -1,14 +1,21 @@
 # CARI production deployment
 
-The production site is `https://cari.rnd.huawei.com/ai_procurement/`. Huawei W3 must be
-configured with this exact callback URI:
+The production site is `https://cari.rnd.huawei.com/ai_procurement/`. Set
+`AUTH_MODE=idaas` to use Huawei unified sign-in and the CARI DSTE IDaaS session.
+The backend verifies the browser session on each authenticated request via
+`https://cari.rnd.huawei.com/digitalOperation/rest/v1/getSession` using the system
+CA store. The gateway must forward cookies. Only a verified `result.uid` is
+used for procurement access checks. Signing out pauses procurement access until
+the next explicit sign-in. Other CARI applications retain their own sessions.
+
+For legacy `AUTH_MODE=w3`, the W3 client must accept this exact callback URI:
 
 ```text
 https://cari.rnd.huawei.com/ai_procurement/authorize
 ```
 
 Use this exact callback consistently in the application and token exchange.
-It must be accepted by the W3 client's redirect policy. The current deployment
+It must be accepted by the W3 client's redirect policy. The legacy setup
 reuses the `com.huawei.caplatform.ai4news` client with the owner's authorization.
 Register the procurement callback above in this W3 application. Uniportal reports E_10004 if the redirect URI is rejected.
 Keep the original news callback `/authorize` unchanged. Never copy a client
@@ -44,7 +51,7 @@ python3 -c 'import secrets; print(secrets.token_urlsafe(64))'
 Put the generated value in `SESSION_SECRET`, then set at least:
 
 ```dotenv
-AUTH_MODE=w3
+AUTH_MODE=idaas
 INITIAL_ADMIN_IDS=l00123456,z00876543
 SITE_URL=https://cari.rnd.huawei.com/ai_procurement
 FRONTEND_BIND_HOST=0.0.0.0
@@ -52,6 +59,7 @@ TRUSTED_HOSTS=ai4news.rnd.huawei.com,cari.rnd.huawei.com,7.184.9.192,localhost,1
 SESSION_SECRET=<generated-random-value>
 SESSION_COOKIE_PATH=/ai_procurement
 SESSION_COOKIE_SECURE=true
+# Optional legacy OAuth settings for AUTH_MODE=w3
 W3_CLIENT_ID=<w3-client-id>
 W3_CLIENT_SECRET=<w3-client-secret>
 W3_REDIRECT_URI=https://cari.rnd.huawei.com/ai_procurement/authorize
@@ -70,11 +78,10 @@ if an existing `.env` still sets it to `admin`.
 
 After changing the list, run `docker compose up -d --force-recreate backend frontend`
 and refresh the page. No database reset or name synchronization is required.
-To retain administrator access as the local test account when W3 is disabled,
-include `local-test-user` in the list as well. Keep the five Uniportal endpoint
-defaults from `.env.example`.
+For isolated tests with `AUTH_MODE=disabled`, include `local-test-user` in the
+local administrator list. Never use this mode on production.
 
-Use a W3 client authorized for this application. The approved shared client
+Only for legacy OAuth, use a W3 client authorized for this application. The approved shared client
 uses the news credentials, but procurement retains its own callback
 `https://cari.rnd.huawei.com/ai_procurement/authorize` and its own
 `cari_session` cookie scoped to `/ai_procurement`. Do not point procurement at
@@ -94,12 +101,16 @@ Use the one backend-controlled switch in the repository-root `.env`:
 - `AUTH_MODE=disabled`: hide the login button, skip W3, and use the local test
   administrator for procurement features. This is the default and allows anyone
   who can reach the site to use those features.
-- `AUTH_MODE=w3`: show the W3 login button and require a valid session for
+- `AUTH_MODE=idaas`: use the production CARI site URL, secure cookies, the
+  `/ai_procurement` cookie path and a random session secret. The login endpoint
+  redirects to Huawei login with a return to `/ai_procurement/api/auth/idaas/return`.
+- `AUTH_MODE=w3`: use the legacy OAuth flow and require a valid session for
   business APIs. Complete the W3 and session configuration above before enabling.
 
-For the first deployment of the login code, leave the switch at `disabled` and
-build both containers using section 3. Once the application is working, set it
-to `w3` and apply the change:
+For production, build both containers using section 3 with `AUTH_MODE=idaas`.
+An IDaaS API client sends the current status actor's ID in `X-Procurement-Account`
+when writing data. The server checks this against the verified session to detect
+account changes. Apply subsequent mode changes with:
 
 ```bash
 docker compose up -d --force-recreate backend frontend
@@ -121,8 +132,8 @@ curl --fail https://cari.rnd.huawei.com/ai_procurement/api/auth/status
 ```
 
 With login disabled, status returns `mode: disabled`, `authenticated: true`, and
-the local test actor. With W3 enabled, a request without a session returns
-`mode: w3`, `authenticated: false`. The CARI sign-in/error page rechecks every
+the local test actor. Without a session, expect `authenticated: false` and
+`mode: idaas` (or `mode: w3` for legacy OAuth). The sign-in/error page rechecks every
 five seconds while visible and has a manual **Check sign-in status** button.
 If you are on the external Uniportal page, reopen CARI after changing the switch.
 Missing W3 configuration displays a retry page; it never automatically grants
@@ -130,7 +141,7 @@ unauthenticated access. This switch is independent of exchange-rate IAM settings
 
 ### Optional Owner profile enrichment
 
-After W3 login, the header asynchronously enriches the current user's English
+After IDaaS or W3 login, the sidebar asynchronously enriches the current user's English
 name and photo using the same sources as CARI DSTE MRVP's Owner selector:
 
 - Personnel lookup: `https://wework-digitalspace-g.rnd.huawei.com/gw/etipublicconfig/etipublicconfig/v1/w3`,
@@ -165,7 +176,7 @@ W3_DIRECTORY_TIMEOUT_SECONDS=3
 
 Set `W3_DIRECTORY_ENABLED=false` and recreate the backend/frontend containers
 to disable enrichment. No new secret or database migration is needed. The
-lookup runs only for authenticated W3 users, never for the local test actor;
+lookup runs only for authenticated IDaaS or W3 users, never for the local test actor;
 the workspace does not wait for it. Profile data is cached in page memory for
 10 minutes per account, not in localStorage. No shared Nginx/news changes are needed.
 
@@ -227,8 +238,7 @@ The gateway Nginx proxies only `/ai_procurement/` to the frontend container on
 On the current gateway, `/etc/nginx/sites-available/ai4news` includes the
 dedicated `/etc/nginx/snippets/ai_procurement.conf` inside its HTTPS block.
 Leave the news root, `/api/`, `/login/`, and `/authorize` routing unchanged.
-The existing procurement include on the legacy CARI host can remain in place;
-the application sends login requests to the configured ai4news origin.
+Other entry points send login requests to the configured CARI origin.
 The container's Nginx routes `/ai_procurement/api/` and the exact
 `/ai_procurement/authorize` callback to FastAPI.
 
@@ -241,15 +251,15 @@ curl https://cari.rnd.huawei.com/ai_procurement/api/health
 docker compose logs --tail=100 backend frontend
 ```
 
-Then open `https://cari.rnd.huawei.com/ai_procurement/`, follow the automatic W3 redirect and complete login,
-confirm that the returned URL stays under the procurement path, create a test project, and
-test **Sign out**. A callback failure is usually caused by a callback URI that
-does not exactly match the W3 registration, an incorrect client secret, or a
-certificate trust problem.
+Open `https://cari.rnd.huawei.com/ai_procurement/` with an authorized account.
+An existing IDaaS session should work immediately. Otherwise complete Huawei
+sign-in and verify that you return to the procurement path. Check your role,
+read the existing project list, and test **Sign out** in the sidebar account menu.
+On `idaas_session_missing`, check that the CARI SSO cookies reach procurement.
+On `IDAAS_UNAVAILABLE`, check DSTE availability, TLS trust and the session response.
 
-For `E_10004`, inspect the actual `redirect_uri` sent to Uniportal. With the
-current shared client, use the ai4news procurement callback above, not the
-legacy CARI domain. Passing this redirect check verifies only the initial
+For legacy OAuth error `E_10004`, inspect the actual `redirect_uri` sent to
+Uniportal and verify that the W3 client allows it. Passing this check verifies only the initial
 authorization step; a real W3 account must still complete the callback,
 token exchange, userinfo lookup, and local session flow.
 
@@ -262,9 +272,9 @@ before creating OAuth state, avoiding cross-host cookie loss.
 
 ### Signed-in account display
 
-The upper-right identity shows only the avatar and English name, with a separate
-always-visible **Sign out** action (no account dropdown). `displayNameEn` from W3
-is stored as the optional `name_en` field; the original audit name is unchanged.
+The sidebar shows the avatar and English name. The account menu includes
+**Sign out**. IDaaS `givenName` or W3 `displayNameEn` supplies the optional
+`name_en` field; the original audit name is unchanged.
 Older sessions fall back to an existing Latin-script name or account ID without
 inventing a translation. Sign out and sign in once to refresh the English name.
 Existing sessions
@@ -276,7 +286,7 @@ The news application's user-uploaded avatars are not copied or queried. Users
 can sign in again to refresh any photo supplied by W3. No database migration
 or additional environment setting is required for this display.
 
-Unauthenticated visits automatically start W3 sign-in and preserve the requested
+Unauthenticated visits automatically start IDaaS or W3 sign-in and preserve the requested
 page, filters, and hash. Missing configuration, service errors, and callback
 errors stop automatic retries and show recovery options instead of a redirect
 loop. Explicit sign-out clears the session and returns with `signed_out=1`, so

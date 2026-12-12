@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useLocation } from 'react-router-dom';
-import { api, ApiError, appUrl, AUTH_REQUIRED_EVENT } from './api';
+import { api, ApiError, appUrl, AUTH_REQUIRED_EVENT, bindWorkspaceAccount } from './api';
 import type { Actor, AuthStatus } from './types';
 import { fetchOwnerProfile } from './ownerProfile';
 
@@ -18,13 +18,22 @@ export function signInUrl(status: AuthStatus | undefined, location: { pathname: 
 
 export function shouldAutoSignIn(status: AuthStatus | undefined, search: string): boolean {
   const params = new URLSearchParams(search);
-  return status?.mode === 'w3' && !status.authenticated && status.login_ready !== false
+  return (status?.mode === 'w3' || status?.mode === 'idaas') && !status.authenticated && !status.signed_out && status.login_ready !== false
     && !params.has('auth_error') && params.get('signed_out') !== '1';
 }
 
 export function profileForActor(actor: Actor, profile: Actor | undefined): Actor {
   if (!profile || profile.id !== actor.id) return actor;
   return { ...actor, name_en: profile.name_en || actor.name_en, avatar_url: profile.avatar_url || actor.avatar_url };
+}
+
+// A shared IDaaS account can change in another tab without a page reload.
+// Each identity/role gets its own business-data cache and component state.
+function AccountWorkspace({ account, children }: { account: string; children: ReactNode }) {
+  const parent = useQueryClient();
+  const [client] = useState(() => new QueryClient({ defaultOptions: parent.getDefaultOptions() }));
+  useLayoutEffect(() => bindWorkspaceAccount(account), [account]);
+  return <QueryClientProvider client={client}>{children}</QueryClientProvider>;
 }
 
 export default function AuthGate({ language, children }: {
@@ -37,7 +46,6 @@ export default function AuthGate({ language, children }: {
   const [openingLogin, setOpeningLogin] = useState(false);
   const redirectingTo = useRef<string | null>(null);
   const authError = new URLSearchParams(location.search).get('auth_error');
-  const signedOut = new URLSearchParams(location.search).get('signed_out') === '1';
   const { data, dataUpdatedAt, isPending, isFetching, error, refetch } = useQuery({
     queryKey: ['auth-status'],
     queryFn: ({ signal }) => api<AuthStatus>('/api/auth/status', { signal, cache: 'no-store' }),
@@ -45,9 +53,12 @@ export default function AuthGate({ language, children }: {
     staleTime: 0,
     // Recheck while the sign-in/error screen is visible. Turning login off
     // on the server releases this screen without a frontend rebuild.
-    refetchInterval: (query) => query.state.data?.authenticated ? false : 5000,
+    refetchInterval: (query) => query.state.data?.authenticated && !query.state.error ? false : 5000,
   });
-  const profileEnabled = data?.mode === 'w3' && data.authenticated && !!data.actor;
+  const signedOut = data?.signed_out || new URLSearchParams(location.search).get('signed_out') === '1';
+  const idaas = data?.mode === 'idaas';
+  const provider = idaas ? 'IDaaS' : 'W3';
+  const profileEnabled = (data?.mode === 'w3' || idaas) && data.authenticated && !!data.actor && !error;
   const { data: profile } = useQuery({
     queryKey: ['auth-profile', data?.mode, data?.actor?.id],
     queryFn: ({ signal }) => fetchOwnerProfile(data!.actor!, signal),
@@ -84,7 +95,13 @@ export default function AuthGate({ language, children }: {
   }, [autoSignIn, loginUrl, dataUpdatedAt]);
 
   // Owner lookup is presentation-only and must never delay access to the workspace.
-  if (data?.authenticated && data.actor) return <>{children(profileEnabled ? profileForActor(data.actor, profile) : data.actor, data.mode)}</>;
+  if (!error && data?.authenticated && data.actor) {
+    const actor = profileEnabled ? profileForActor(data.actor, profile) : data.actor;
+    const workspace = children(actor, data.mode);
+    return idaas
+      ? <AccountWorkspace key={JSON.stringify([actor.id, actor.role])} account={actor.id}>{workspace}</AccountWorkspace>
+      : <>{workspace}</>;
+  }
 
   const recheckButton = <button type="button" className="auth-recheck" disabled={isFetching}
     onClick={() => { void refetch(); }}>
@@ -93,7 +110,7 @@ export default function AuthGate({ language, children }: {
 
   if (isPending || autoSignIn) return <div className="auth-stage"><div className="auth-card" role="status">
     <div className="auth-mark">C</div><p>{autoSignIn
-      ? (zh ? '正在前往 Huawei W3…' : 'Redirecting to Huawei W3…')
+      ? (zh ? `正在前往 Huawei ${provider}…` : `Redirecting to Huawei ${provider}…`)
       : (zh ? '正在检查登录状态…' : 'Checking your session…')}</p>
   </div></div>;
 
@@ -110,6 +127,8 @@ export default function AuthGate({ language, children }: {
 
   const loginUnavailable = data?.login_ready === false;
   const messages: Record<string, string> = {
+    idaas_session_missing: zh ? '未检测到有效的 IDaaS 会话，请重新登录。' : 'No valid IDaaS session was found. Please sign in again.',
+    idaas_unavailable: zh ? '暂时无法验证 IDaaS 会话，请稍后重试。' : 'IDaaS is temporarily unavailable. Please try again.',
     w3_cancelled: zh ? 'W3 登录已取消，请重试。' : 'W3 sign-in was cancelled. Please try again.',
     invalid_state: zh ? '登录状态已失效，请重新发起登录。' : 'The login state expired. Please start again.',
     missing_code: zh ? 'W3 没有返回授权码，请重新登录。' : 'W3 did not return an authorization code. Please try again.',
@@ -119,7 +138,7 @@ export default function AuthGate({ language, children }: {
 
   return <div className="auth-stage"><div className="auth-card">
     <div className="auth-brand"><div className="auth-mark">C</div><div><strong>CARI</strong><small>Procurement Tracking</small></div></div>
-    <h1>{signedOut ? (zh ? '已退出登录' : 'You are signed out') : (zh ? '无法完成 W3 登录' : 'W3 sign-in needs attention')}</h1>
+    <h1>{signedOut ? (zh ? '已退出登录' : 'You are signed out') : (zh ? `无法完成 ${provider} 登录` : `${provider} sign-in needs attention`)}</h1>
     <p role="status">{messages[authError || ''] || (signedOut
       ? (zh ? '采购系统会话已清除，需要时可重新登录。' : 'Your procurement session has been cleared. You can sign in again when ready.')
       : (zh ? '请重试登录，或联系管理员。' : 'Please retry sign-in or contact your administrator.'))}</p>
@@ -133,8 +152,8 @@ export default function AuthGate({ language, children }: {
       : <a className="auth-button" href={loginUrl} aria-busy={openingLogin} onClick={(event) => {
         if (openingLogin) { event.preventDefault(); return; }
         setOpeningLogin(true);
-      }}><span aria-hidden="true">H</span>{openingLogin ? (zh ? '正在打开 W3…' : 'Opening Huawei W3…') : (zh ? 'Huawei W3 账号登录' : 'Sign in with Huawei W3')}</a>}
+      }}><span aria-hidden="true">H</span>{openingLogin ? (zh ? `正在打开 ${provider}…` : `Opening Huawei ${provider}…`) : (zh ? `Huawei ${provider} 账号登录` : `Sign in with Huawei ${provider}`)}</a>}
     {recheckButton}
-    <small className="auth-security">{zh ? 'W3 令牌由服务端处理，不会存储在浏览器中。' : 'W3 tokens are handled by the server and are not stored in your browser.'}</small>
+    {!idaas && <small className="auth-security">{zh ? 'W3 令牌由服务端处理，不会存储在浏览器中。' : 'W3 tokens are handled by the server and are not stored in your browser.'}</small>}
   </div></div>;
 }

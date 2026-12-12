@@ -8,6 +8,12 @@ export class ApiError extends Error {
 
 export const AUTH_REQUIRED_EVENT = 'cari:authentication-required';
 
+let workspaceAccount: string | undefined;
+export function bindWorkspaceAccount(account: string) {
+  workspaceAccount = account;
+  return () => { workspaceAccount = undefined; };
+}
+
 export const appBase = (import.meta.env.BASE_URL || '/').replace(/\/$/, '');
 
 export function appUrl(path: string) {
@@ -16,22 +22,27 @@ export function appUrl(path: string) {
 }
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
+  const headers = new Headers(options.headers);
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json');
+  if (workspaceAccount && path.startsWith('/api/') && !path.startsWith('/api/auth/')) {
+    headers.set('X-Procurement-Account', workspaceAccount);
+  }
   const response = await fetch(appUrl(path), {
     credentials: 'include',
-    headers: { 'Content-Type': 'application/json', ...(options.headers || {}) },
     ...options,
+    headers,
   });
   if (!response.ok) {
     const body = await response.json().catch(() => ({}));
     const detail = body.error || body.detail || body;
     if (
-      response.status === 401
+      ((response.status === 401 && detail.code === 'AUTHENTICATION_REQUIRED')
+        || (response.status === 409 && detail.code === 'ACCOUNT_CHANGED')
+        || (response.status === 403 && detail.code === 'ACCESS_DENIED'))
       && !path.startsWith('/api/auth/')
-      && detail.code === 'AUTHENTICATION_REQUIRED'
       && typeof window !== 'undefined'
     ) {
-      // Recheck the server switch and show the sign-in button. A failed W3
-      // rollout can then be disabled without sending the user back to W3.
+      // Recheck both identity and procurement grants after a session change.
       window.dispatchEvent(new Event(AUTH_REQUIRED_EVENT));
     }
     throw new ApiError(response.status, detail.message || 'Request failed.', detail.code);

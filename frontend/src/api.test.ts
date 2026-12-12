@@ -1,10 +1,29 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { api, appUrl, AUTH_REQUIRED_EVENT, queryString } from './api';
+import { api, appUrl, AUTH_REQUIRED_EVENT, bindWorkspaceAccount, queryString } from './api';
 import { CEG_OPTIONS, directoryAvatarUrl, normalizeDirectoryQuery, searchDirectory, sortCegByPriority, toPayload } from './App';
 
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe('authentication errors', () => {
+  it('binds edits to the verified workspace account and rechecks a switched session', async () => {
+    const dispatchEvent = vi.fn();
+    vi.stubGlobal('window', { dispatchEvent });
+    const fetchMock = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({
+      error: { code: 'ACCOUNT_CHANGED' },
+    }), { status: 409 })).mockResolvedValueOnce(new Response('{}'));
+    vi.stubGlobal('fetch', fetchMock);
+    const unbind = bindWorkspaceAccount('l00123456');
+    try {
+      await expect(api('/api/projects', { method: 'POST', body: '{}' })).rejects.toMatchObject({ status: 409 });
+      expect(fetchMock.mock.calls[0][1].headers.get('X-Procurement-Account')).toBe('l00123456');
+      expect(dispatchEvent).toHaveBeenCalledOnce();
+    } finally {
+      unbind();
+    }
+    await api('/api/auth/status');
+    expect(fetchMock.mock.calls[1][1].headers.has('X-Procurement-Account')).toBe(false);
+  });
+
   it('rechecks auth status on an expired session instead of navigating to W3', async () => {
     const dispatchEvent = vi.fn();
     const assign = vi.fn();

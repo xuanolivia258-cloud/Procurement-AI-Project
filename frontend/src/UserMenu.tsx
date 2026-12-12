@@ -123,8 +123,8 @@ export default function UserMenu({ actor, authMode, language, onLanguageChange, 
       <button className="account-action account-language" role="menuitem" type="button" onClick={switchLanguage} aria-label={zh ? '切换到英文' : 'Switch to Chinese'}>
         {languageIcon}<span>{zh ? '语言' : 'Language'}</span><span className="account-language-target">{zh ? 'English' : '中文'}</span>
       </button>
-      {authMode !== 'w3' && <div className="account-environment" role="none"><span className="environment">{zh ? '本地测试' : 'Local test'}</span></div>}
-      {authMode === 'w3' && <><div className="account-divider" role="separator"/><a className="account-action account-signout" role="menuitem" href={appUrl('/api/auth/logout')}>
+      {authMode === 'disabled' && <div className="account-environment" role="none"><span className="environment">{zh ? '本地测试' : 'Local test'}</span></div>}
+      {authMode !== 'disabled' && <><div className="account-divider" role="separator"/><a className="account-action account-signout" role="menuitem" href={appUrl('/api/auth/logout')}>
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M9 5H5v14h4M9 12h12m-4-4 4 4-4 4" strokeLinecap="round" strokeLinejoin="round" /></svg>
         {zh ? '退出登录' : 'Sign out'}
       </a></>}

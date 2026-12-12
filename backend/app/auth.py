@@ -1,6 +1,7 @@
 from fastapi import Depends, HTTPException, Request, status
 from sqlalchemy.orm import Session
 
+from . import idaas
 from .config import settings
 from .database import get_db
 from .models import AccessGrant
@@ -30,6 +31,24 @@ def get_actor(request: Request, db: Session = Depends(get_db)) -> Actor:
         actor = _effective_actor(Actor(id=settings.local_actor_id, name=settings.local_actor_name), db)
         request.state.actor_id = actor.id
         return actor
+
+    if settings.auth_mode == "idaas":
+        actor = idaas.current_actor(request)
+        if actor is None:
+            raise HTTPException(401, detail={
+                "code": "AUTHENTICATION_REQUIRED",
+                "message": "Your IDaaS session is missing or has expired.",
+                "login_url": "/api/auth/login",
+            })
+        request.state.actor_id = actor.id
+        # Bind edits to the account that opened this tab. A second tab may have
+        # changed the shared SSO session. This header can only reject requests.
+        expected = request.headers.get("X-Procurement-Account")
+        if (expected is not None or request.method not in ("GET", "HEAD", "OPTIONS")) and expected != actor.id:
+            raise HTTPException(409, detail={
+                "code": "ACCOUNT_CHANGED", "message": "The signed-in account changed. Reopen the workspace.",
+            })
+        return _effective_actor(actor, db)
 
     if settings.auth_mode != "w3":
         raise HTTPException(

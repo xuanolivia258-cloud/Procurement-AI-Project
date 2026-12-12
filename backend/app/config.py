@@ -8,7 +8,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     app_name: str = "CARI Procurement Project Tracking"
     database_url: str = "sqlite:///./data/procurement.db"
-    auth_mode: Literal["disabled", "w3"] = "disabled"
+    auth_mode: Literal["disabled", "w3", "idaas"] = "disabled"
     local_actor_id: str = "local-test-user"
     local_actor_name: str = "Local Test User"
     # Full W3 employee IDs only, comma-separated; names are display metadata.

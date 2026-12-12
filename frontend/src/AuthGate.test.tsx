@@ -27,6 +27,30 @@ function renderGate(client: QueryClient, path = '/') {
 }
 
 describe('environment-controlled sign-in gate', () => {
+  it('starts IDaaS once and waits for an explicit retry on logout or failed return', () => {
+    const client = newClient();
+    const status: AuthStatus = { mode: 'idaas', authenticated: false, actor: null, login_url: '/api/auth/login' };
+    client.setQueryData(['auth-status'], status);
+    expect(renderGate(client)).toContain('正在前往 Huawei IDaaS');
+    const retry = renderGate(client, '/?auth_error=idaas_session_missing');
+    expect(retry).toContain('未检测到有效的 IDaaS 会话');
+    expect(retry).not.toContain('正在前往');
+    client.setQueryData(['auth-status'], { ...status, signed_out: true });
+    expect(renderGate(client)).toContain('已退出登录');
+    expect(renderGate(client)).toContain('Huawei IDaaS 账号登录');
+  });
+
+  it('retains the profile and sign-out menu for an IDaaS user', () => {
+    const client = newClient();
+    const actor = { id: 'l00123456', name: 'User', role: 'member' as const };
+    client.setQueryData<AuthStatus>(['auth-status'], { authenticated: true, mode: 'idaas', actor });
+    client.setQueryData(['auth-profile', 'idaas', actor.id], { ...actor, name_en: 'Alex Wang' });
+    const html = renderGate(client);
+    expect(html).toContain('Alex Wang');
+    expect(html).toContain('/ai_procurement/api/auth/logout');
+    expect(html).not.toContain('Local test');
+  });
+
   it('shows an actionable configuration error instead of a repeating login link', () => {
     const client = newClient();
     client.setQueryData<AuthStatus>(['auth-status'], {

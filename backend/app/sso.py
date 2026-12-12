@@ -2,13 +2,14 @@ from __future__ import annotations
 
 import secrets
 import time
-from urllib.parse import urlencode, urlparse
+from urllib.parse import unquote, urlencode, urlparse
 
 import httpx
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 
+from . import idaas
 from .config import settings
 from .auth import get_actor
 from .database import get_db
@@ -26,6 +27,9 @@ MAX_PENDING_STATES = 5
 def _safe_next(value: str | None) -> str:
     """Only allow an absolute path on this site, never a full external URL."""
     if not value or not value.startswith("/") or value.startswith("//"):
+        return "/"
+    path = unquote(value.split("?", 1)[0].split("#", 1)[0])
+    if "\\" in path or ".." in path.split("/") or len(value) > 2048:
         return "/"
     base_path = urlparse(settings.site_url).path.rstrip("/")
     if base_path and value.startswith(base_path):
@@ -233,6 +237,12 @@ def auth_status(request: Request, response: Response, db: Session = Depends(get_
     except HTTPException as exc:
         if exc.status_code != 401:
             raise
+        if settings.auth_mode == "idaas":
+            return {
+                "authenticated": False, "mode": "idaas", "actor": None,
+                "login_url": _site_url("/api/auth/login"), "login_ready": True,
+                "signed_out": bool(request.session.get("idaas_signed_out")),
+            }
         issues = _w3_configuration_issues()
         return {
             "authenticated": False, "mode": "w3", "actor": None,
@@ -248,7 +258,7 @@ def auth_status(request: Request, response: Response, db: Session = Depends(get_
 def auth_profile(response: Response, actor: Actor = Depends(get_actor)):
     response.headers["Cache-Control"] = "no-store"
     # Query only the authenticated account. No user-supplied search/id parameter is accepted.
-    if settings.auth_mode == "w3":
+    if settings.auth_mode in ("w3", "idaas"):
         return owner_profile(actor)
     return actor.model_dump(exclude_none=True)
 
@@ -257,6 +267,15 @@ def auth_profile(response: Response, actor: Actor = Depends(get_actor)):
 def w3_login(request: Request, next: str | None = None):
     if settings.auth_mode == "disabled":
         return RedirectResponse(url=_site_url(_safe_next(next)), status_code=303)
+    if settings.auth_mode == "idaas":
+        target = idaas.login_url()
+        if request.headers.get("host", "").lower() not in idaas.HOSTS:
+            return RedirectResponse(
+                _site_url("/api/auth/login") + "?" + urlencode({"next": _safe_next(next)}), status_code=303,
+            )
+        request.session.clear()
+        request.session["idaas_next"] = _safe_next(next)
+        return RedirectResponse(target, status_code=302, headers={"Cache-Control": "no-store"})
     try:
         _require_w3_configuration()
     except HTTPException as exc:
@@ -280,6 +299,23 @@ def w3_login(request: Request, next: str | None = None):
         "state": state,
     }
     return RedirectResponse(url=f"{settings.w3_authorize_url}?{urlencode(params)}", status_code=302)
+
+
+@router.get("/api/auth/idaas/return")
+def idaas_return(request: Request):
+    if settings.auth_mode != "idaas":
+        return RedirectResponse(_site_url(), status_code=303)
+    # The redirect itself conveys no identity. Verify the browser session and
+    # stop automatic redirection if the login page returned without a session.
+    next_path = request.session.pop("idaas_next", "/")
+    try:
+        actor = idaas.current_actor(request)
+    except HTTPException as exc:
+        log_request_error(request, exc.status_code, exc.detail["code"], exc.detail["message"])
+        return _callback_error("idaas_unavailable")
+    if actor is None:
+        return _callback_error("idaas_session_missing")
+    return RedirectResponse(_site_url(_safe_next(next_path)), status_code=303, headers={"Cache-Control": "no-store"})
 
 
 @router.get("/authorize")
@@ -316,6 +352,10 @@ async def w3_callback(request: Request, code: str | None = None, state: str | No
 @router.get("/api/auth/logout")
 def w3_logout(request: Request):
     request.session.clear()
+    if settings.auth_mode == "idaas":
+        # End access to procurement without signing the user out of other CARI apps.
+        request.session["idaas_signed_out"] = True
+        return RedirectResponse(_site_url("/?signed_out=1"), status_code=303, headers={"Cache-Control": "no-store"})
     # An explicit logout must not immediately start a new (possibly silent) SSO login.
     local_redirect = _site_url("/?signed_out=1" if settings.auth_mode == "w3" else "/")
     if settings.auth_mode != "w3" or not settings.w3_logout_url:

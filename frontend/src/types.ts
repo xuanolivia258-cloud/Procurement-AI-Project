@@ -10,7 +10,8 @@ export interface Actor {
 
 export interface AuthStatus {
   authenticated: boolean;
-  mode: 'disabled' | 'w3';
+  mode: 'disabled' | 'w3' | 'idaas';
+  signed_out?: boolean;
   actor: Actor | null;
   login_url?: string;
   login_ready?: boolean;
